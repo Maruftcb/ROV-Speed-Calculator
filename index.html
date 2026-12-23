@@ -1,0 +1,1623 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#071226">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ROV Calc">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png" sizes="192x192">
+<title>ROV Speed Calculator</title>
+<meta name="claude:search" content="A mobile app for calculating ROV hull cleaning time. It opens on a deep-water start screen with a sonar sweep, a receding seafloor grid, drifting particles and a floating logo; swiping up reveals the calculator, where vessel length, beam and draft plus cleaning speed and robot count give the hours and shifts needed. Futuristic submersible instrument styling.">
+<style>
+:root{--vrow:44px;
+color-scheme:dark;
+--bg:#060B26;--ink:#E9F2FF;--dim:#8198BC;--accent:#5CD2FF;
+--glass:rgba(255,255,255,.05);--glassT:rgba(255,255,255,.035);
+--edge:rgba(255,255,255,.11);--hl:inset 0 1px 0 rgba(255,255,255,.14);
+--safe-t:env(safe-area-inset-top,0px);--safe-b:env(safe-area-inset-bottom,0px);
+}
+.bg{position:fixed;inset:0;z-index:-1;pointer-events:none;
+background:radial-gradient(135% 92% at 50% 0%,#15306E 0%,#0E1F4E 30%,#08112F 62%,#04081A 100%)}
+.bgglow{position:absolute;inset:0;
+background:radial-gradient(44% 34% at 78% 14%,rgba(60,150,255,.17),transparent 70%),
+radial-gradient(40% 30% at 14% 76%,rgba(26,210,255,.11),transparent 72%)}
+.bggrid{position:absolute;inset:auto 0 0 0;height:46%;opacity:.5;
+background:repeating-linear-gradient(90deg,rgba(92,210,255,.07) 0 1px,transparent 1px 64px),
+repeating-linear-gradient(0deg,rgba(92,210,255,.055) 0 1px,transparent 1px 48px);
+-webkit-mask-image:linear-gradient(transparent,#000 72%);mask-image:linear-gradient(transparent,#000 72%)}
+*{box-sizing:border-box;min-width:0;-webkit-tap-highlight-color:transparent;
+-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+input,textarea{-webkit-user-select:text;user-select:text}
+html,body{height:100%}
+@supports (height:100svh){html,body{height:100svh}}
+html{--p:0;--f:1;--ty:100vh}
+.boot{position:fixed;inset:0;z-index:300;background:#000;pointer-events:none;
+animation:boot 1.36s cubic-bezier(.33,0,.15,1) forwards}
+@keyframes boot{0%,62%{opacity:1}100%{opacity:0}}
+@media (prefers-reduced-motion:reduce){.boot{display:none}}
+@keyframes launch{from{opacity:0;transform:scale(.93)}to{opacity:1;transform:scale(1)}}
+/* in the app the launch belongs to the calculator, since there is no start screen */
+html.isapp .splash,html.isapp .frost,html.isapp .bg{display:none!important}
+html.isapp .app{animation:launch .72s cubic-bezier(.16,.84,.24,1) .62s backwards;
+transform-origin:50% 46%}
+.bg,.splash{animation:launch .72s cubic-bezier(.16,.84,.24,1) .82s backwards;
+ transform-origin:50% 48%;will-change:transform,opacity}
+html.lit .bg,html.lit .splash{animation:none;will-change:auto}
+/* parked just below the viewport; rises exactly as far as the start screen lifts */
+.app{transform:translate3d(0,var(--ty),0);
+transition:transform .44s cubic-bezier(.26,.86,.22,1)}
+html.dragging .app,html.moving .app{will-change:transform}
+html.dragging .app{transition:none}
+html.auto .app{transition:transform .92s cubic-bezier(.24,.8,.16,1)}
+html.auto .frost{transition:transform .92s cubic-bezier(.24,.8,.16,1),opacity .8s ease}
+html.auto .splash{transition:transform .92s cubic-bezier(.24,.8,.16,1),opacity .66s ease}
+.frost{position:fixed;inset:0;z-index:90;pointer-events:none;opacity:var(--f);
+transform:translate3d(0,var(--ty),0);
+transition:transform .44s cubic-bezier(.26,.86,.22,1),opacity .46s ease;
+background:linear-gradient(180deg,
+ rgba(226,245,255,.70) 0,rgba(198,228,255,.56) 3%,rgba(166,206,248,.46) 10%,
+ rgba(118,164,224,.37) 34%,rgba(92,138,206,.33) 70%,rgba(84,128,196,.31) 100%);
+border-top:1.5px solid rgba(232,247,255,.8);
+box-shadow:inset 0 1.5px 0 rgba(255,255,255,.6)}
+html.dragging .frost,html.moving .frost{will-change:transform,opacity}
+html.dragging .frost{transition:none}
+html.done .frost{display:none}
+/* once in place the transform is dropped entirely: any transform on an ancestor
+   makes position:sticky stick to it instead of the window, which unpinned the header */
+html.done .app{transform:none;transition:none}
+html.done .bg{display:none}
+html:not(.entered),html:not(.entered) body{overflow:hidden}
+body{margin:0;background:#000;color:var(--ink);
+font:16px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+overflow-x:clip;-webkit-font-smoothing:antialiased;overscroll-behavior-y:none}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+.app{max-width:440px;margin:0 auto;min-height:100%;display:flex;flex-direction:column}
+.col{display:contents}
+</style>
+<script>
+/* Installed app (Play Store wrapper, home-screen install) skips the start
+   screen; the browser still gets it. Decided here, in the head, so the splash
+   never paints and then vanishes. */
+(function(){try{
+  var a=!!(window.Capacitor||window.cordova)||navigator.standalone===true
+    ||matchMedia('(display-mode: standalone)').matches
+    ||matchMedia('(display-mode: fullscreen)').matches
+    ||matchMedia('(display-mode: minimal-ui)').matches;
+  if(a)document.documentElement.classList.add('isapp');
+}catch(e){}})();
+/* Keeps a copy of the app on the phone, so it opens with no signal at all.
+   Registered after load so it never delays the first paint; if the browser
+   blocks it the calculator still runs, just without the offline copy. */
+addEventListener('load',function(){try{
+  navigator.serviceWorker&&navigator.serviceWorker.register('sw.js',{scope:'./'})
+    .catch(function(){});
+}catch(e){}});
+
+</script>
+</head>
+<body>
+
+<style>
+.splash{position:fixed;inset:0;z-index:100;overflow:hidden;touch-action:none;
+background:transparent;
+display:flex;flex-direction:column;align-items:center;justify-content:center;
+padding:calc(var(--safe-t) + 20px) 22px calc(var(--safe-b) + 18px);
+transition:transform .44s cubic-bezier(.26,.86,.22,1),opacity .34s ease;
+opacity:calc(1 - .3*var(--p))}
+.splash.drag{transition:none}
+.splash.gone{transform:translate3d(0,-105%,0) scale(.945);opacity:0}
+.splash>*{position:relative;z-index:2}
+.splash .fx{position:absolute;z-index:0;pointer-events:none}
+
+canvas.fx{inset:0;width:100%;height:100%}
+.ticks{top:16%;bottom:16%;left:9px;width:11px;z-index:1;
+background:repeating-linear-gradient(180deg,#4FE3FF55 0 1px,#0000 1px 19px);
+-webkit-mask-image:linear-gradient(#0000,#000 22%,#000 78%,#0000);
+mask-image:linear-gradient(#0000,#000 22%,#000 78%,#0000)}
+.ticks::after{content:"";position:absolute;left:0;width:19px;height:1px;background:#FFE135;
+box-shadow:0 0 7px #FFE135;top:0;animation:scan 5.5s ease-in-out infinite alternate;will-change:transform}
+@keyframes scan{from{transform:translateY(12px)}to{transform:translateY(calc(100cqh - 12px))}}
+.ticks{container-type:size}
+
+/* instrument frame */
+.hud{position:absolute;inset:14px;z-index:1;pointer-events:none}
+.hud b{position:absolute;width:19px;height:19px;border:1.5px solid #FFE13566}
+.hud b:nth-child(1){top:0;left:0;border-right:0;border-bottom:0}
+.hud b:nth-child(2){top:0;right:0;border-left:0;border-bottom:0}
+.hud b:nth-child(3){bottom:0;left:0;border-right:0;border-top:0}
+.hud b:nth-child(4){bottom:0;right:0;border-left:0;border-top:0}
+.tag{position:absolute;top:1px;left:26px;font:500 10px/1 ui-monospace,monospace;
+letter-spacing:.2em;color:#7FDCF7;opacity:.85}
+.stat{position:absolute;top:1px;right:26px;display:flex;align-items:center;gap:7px;
+font:500 10px/1 ui-monospace,monospace;letter-spacing:.18em;color:#6FD8F5;opacity:.8}
+.dot{width:5px;height:5px;border-radius:50%;background:#4FE3FF;box-shadow:0 0 7px #4FE3FF;animation:blip 2.4s ease-in-out infinite}
+@keyframes blip{0%,100%{opacity:.3}50%{opacity:1}}
+
+/* logo */
+.brandwrap{width:min(94%,460px);animation:float 8.4s ease-in-out 1.72s infinite;will-change:transform}
+@keyframes float{
+0%{transform:translate3d(0,0,0) rotate(0deg)}
+25%{transform:translate3d(0,-6.5px,0) rotate(-.45deg)}
+50%{transform:translate3d(0,0,0) rotate(0deg)}
+75%{transform:translate3d(0,6.5px,0) rotate(.45deg)}
+100%{transform:translate3d(0,0,0) rotate(0deg)}}
+.brand{width:100%;height:auto;display:block;
+animation:rise .68s cubic-bezier(.16,.9,.22,1) 1.02s both}
+.halo{left:50%;top:45%;translate:-50% -50%;width:min(124%,560px);aspect-ratio:2.1;
+background:radial-gradient(50% 50% at 50% 50%,#2E7BFF40,#2E7BFF16 44%,#2E7BFF00 71%),
+radial-gradient(40% 44% at 50% 53%,#FFB8332b,#FFB83300 70%)}
+@keyframes rise{from{opacity:0;transform:translate3d(0,22px,0) scale(.95)}to{opacity:1;transform:none}}
+
+/* linkedin */
+.li{margin-top:clamp(30px,8vh,64px);display:flex;align-items:center;gap:9px;border-radius:999px;
+text-decoration:none;border-radius:14px;padding:9px 13px;min-height:44px;
+border:1px solid #4FE3FF1c;background:#061029aa;
+transition:transform .3s cubic-bezier(.2,.7,.3,1),border-color .25s,background .25s}
+.li.press{transform:scale(.94);border-color:#4FE3FF88;background:#0b1b3fcc;
+transition:transform .07s ease-out,border-color .07s,background .07s}
+.li:focus-visible{outline:2px solid #FFE135;outline-offset:3px}
+.li svg.logo{width:24px;height:24px;display:block;flex:none}
+/* about card inside the calculator */
+.li span{font:600 10px/1 ui-monospace,monospace;letter-spacing:.18em;color:#9FDEF5}
+
+/* swipe */
+.up{position:absolute;left:0;right:0;bottom:calc(var(--safe-b) + 26px);z-index:3;
+display:flex;flex-direction:column;align-items:center;gap:7px;background:0;border:0;cursor:pointer;
+color:#FFE135;font:600 11px/1 ui-monospace,monospace;letter-spacing:.26em;padding:10px;min-height:44px}
+.up:focus-visible{outline:2px solid #FFE135;outline-offset:2px;border-radius:10px}
+.up svg{width:20px;height:20px;animation:bob 2s ease-in-out infinite}
+.lm{display:none}
+@media (hover:hover) and (pointer:fine){.lt{display:none}.lm{display:inline}}
+@keyframes bob{0%,100%{transform:translateY(4px);opacity:.45}50%{transform:translateY(-4px);opacity:1}}
+/* a phone held sideways: only ~340px tall, so the pieces have to tighten up
+   or the LinkedIn pill lands on top of the swipe cue */
+@media (max-height:520px){
+ .brandwrap{width:min(62%,400px)}
+ .li{margin-top:14px;padding:7px 12px}
+ .li svg.logo{width:20px;height:20px}
+ .up{position:static;bottom:auto;margin-top:10px;gap:3px;padding:5px}
+ .up svg{width:16px;height:16px}
+ .hud{inset:9px}
+ .ticks{display:none}
+}
+</style>
+
+<div class="splash" id="splash" role="dialog" aria-label="ROV Speed Calculator start screen">
+<div class="fx vol"></div>
+<canvas class="fx" id="dust" aria-hidden="true"></canvas>
+<div class="fx halo" aria-hidden="true"></div>
+<div class="fx ticks" aria-hidden="true"></div>
+<div class="hud" aria-hidden="true"><b></b><b></b><b></b><b></b>
+<span class="tag">SUBSEA HULL CLEANING</span>
+<span class="stat"><i class="dot"></i>SYSTEM READY</span></div>
+
+<div class="brandwrap"><img class="brand" src="logo.webp" width="1024" height="335" fetchpriority="high" decoding="async"
+alt="ROV Speed Calculator, developed by MARUF"></div>
+
+<a class="li" href="https://www.linkedin.com/in/maruf-tcb?utm_source=share_via&amp;utm_content=profile&amp;utm_medium=member_ios" target="_blank" rel="noopener noreferrer">
+<svg class="logo" viewBox="0 0 24 24" aria-hidden="true">
+<rect width="24" height="24" rx="4" fill="#0A66C2"/><circle cx="6.8" cy="6.6" r="2.1" fill="#fff"/>
+<rect x="4.9" y="10" width="3.8" height="9.4" fill="#fff"/>
+<path d="M11 10h3.6v1.3c.6-.9 1.7-1.6 3.2-1.6 2.5 0 4.2 1.6 4.2 4.8v4.9h-3.8v-4.4c0-1.4-.6-2.2-1.8-2.2-1.1 0-1.7.8-1.7 2.2v4.4H11z" fill="#fff"/></svg>
+<span>LINKEDIN</span></a>
+
+<button class="up" id="up" type="button">
+<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M6 15l6-6 6 6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+<span class="lt">SWIPE UP</span><span class="lm">CLICK TO ENTER</span>
+</button>
+</div>
+
+<div class="boot" id="boot" aria-hidden="true"></div>
+<div class="bg" aria-hidden="true"><div class="bgglow"></div><div class="bggrid"></div></div>
+
+<div class="frost" aria-hidden="true"></div>
+
+<div class="app">
+
+<style>
+.app{background:#000;display:flex;flex-direction:column;height:100%;gap:8px;
+padding:calc(var(--safe-t) + 6px) 14px calc(var(--safe-b) + 10px)}
+
+.bar{display:flex;align-items:center;justify-content:space-between;flex:none}
+.icn{width:44px;height:44px;flex:none;border-radius:50%;border:1px solid rgba(255,255,255,.2);
+background:rgba(255,255,255,.07);color:#fff;cursor:pointer;
+display:grid;place-items:center;transition:background .28s,transform .3s cubic-bezier(.2,.7,.3,1)}
+.icn svg{transition:transform .26s cubic-bezier(.2,.7,.3,1)}
+.icn.press{background:rgba(255,255,255,.2);transition:background .07s}
+.icn.press svg{transform:translate3d(0,2.5px,0);transition:transform .07s ease-out}
+.icn:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.icn svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2.15;
+stroke-linecap:round;stroke-linejoin:round}
+
+/* ── section 1: the answer ─────────────────────────────── */
+.ans{flex:0 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;
+padding:10px 14px 11px;border-radius:20px;background:rgba(255,255,255,.055);
+border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.07)}
+.cap{font:600 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.2em;
+text-transform:uppercase;color:#fff}
+.modes{position:relative;display:grid;grid-template-columns:repeat(4,1fr);gap:3px;padding:3px;
+border-radius:12px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.09)}
+/* a single highlight that travels to whichever option you choose, rather than
+   switching off here and on there */
+.ind{position:absolute;left:0;top:0;pointer-events:none;z-index:0;
+transform:translate3d(0,0,0);backface-visibility:hidden}
+.ind.glide{will-change:transform}
+.modes .ind{border-radius:9px;background:rgba(255,159,10,.19);
+box-shadow:inset 0 0 0 1px rgba(255,159,10,.5)}
+.ind.glide{transition:transform .42s cubic-bezier(.33,.92,.25,1)}
+.modes button{position:relative;z-index:1;min-height:40px;border:0;border-radius:9px;background:0;cursor:pointer;
+color:rgba(255,255,255,.72);font:600 11px/1.15 system-ui,-apple-system,sans-serif;padding:4px 2px;
+transition:background .18s,color .18s,transform .3s cubic-bezier(.2,.7,.3,1)}
+.modes button.press{transform:translate3d(0,1.5px,0);transition:transform .07s ease-out}
+.modes button[aria-pressed=true]{color:#fff}
+.modes button:focus-visible{outline:2px solid #FF9F0A;outline-offset:2px}
+.area{text-align:right;font-size:clamp(34px,10.4vw,56px);font-weight:250;letter-spacing:-.04em;
+line-height:1;color:#fff;font-variant-numeric:tabular-nums;margin:10px 0 0}
+.app:not(.pct) #dpct,.app.pct #dtime,.app:not(.pct) .pbar{display:none}
+/* the whole job as one bar; the solid block is what a single hour clears,
+   and each faint division after it is another hour */
+.pbar{position:relative;flex:none;height:11px;border-radius:6px;margin:15px 0 2px;overflow:hidden;
+background:rgba(255,255,255,.09);box-shadow:inset 0 0 0 1px rgba(255,255,255,.07)}
+.pbar i{position:absolute;inset:0;border-radius:6px;background:#FF9F0A;
+transform-origin:0 50%;transform:scaleX(0);
+transition:transform .52s cubic-bezier(.2,.84,.28,1)}
+.pbar span{position:absolute;inset:0;background:repeating-linear-gradient(90deg,
+transparent 0,transparent calc(var(--seg) - 1.5px),
+rgba(0,0,0,.5) calc(var(--seg) - 1.5px),rgba(0,0,0,.5) var(--seg))}
+.pbar.plain span{display:none}
+/* how many hours each checkpoint takes, so the reverse question is answered too */
+.pmarks{display:flex;flex:none;gap:6px;margin-top:9px}
+.pmarks div{flex:1;text-align:center;padding:5px 2px 6px;border-radius:9px;
+background:rgba(255,255,255,.055)}
+.pmarks span{display:block;font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.08em;
+color:#FF9F0A}
+.pmarks b{display:block;margin-top:3px;font:500 14px/1 system-ui;color:#fff;
+font-variant-numeric:tabular-nums}
+#wbody .pmarks{margin:14px 0 2px}
+.area u{text-decoration:none;font-size:.3em;font-weight:500;color:rgba(255,255,255,.62);margin-left:9px}
+
+/* ── section 2: the vessel ─────────────────────────────── */
+.ves{flex:none;border-radius:20px;background:rgba(255,255,255,.055);
+border:1px solid rgba(255,255,255,.1);box-shadow:inset 0 1px 0 rgba(255,255,255,.07);
+padding:9px 14px 10px}
+.vgrid{position:relative;display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:7px}
+.vgrid .ind{border-radius:13px;background:rgba(255,159,10,.16);
+box-shadow:inset 0 0 0 1px #FF9F0A}
+.vgrid>button{position:relative;z-index:1;border:1px solid transparent;border-radius:13px;cursor:pointer;
+background:rgba(255,255,255,.055);padding:0 6px;text-align:center;height:var(--vrow);
+display:flex;flex-direction:column;align-items:center;justify-content:center;
+transition:background .18s,border-color .18s,transform .3s cubic-bezier(.2,.7,.3,1)}
+/* Hull Area uses one row of inputs, Days & Hours two: the single row grows
+   to fill both, so the keypad is the same size in every section */
+.app:not(.days) .vgrid{min-height:calc(2*var(--vrow) + 8px);align-content:center}
+.vgrid>button.press{transform:translate3d(0,2px,0) scale(.985);transition:transform .07s ease-out}
+.vgrid>button:focus-visible{outline:2px solid #FF9F0A;outline-offset:2px}
+.vgrid>button[aria-current=true]{background:transparent}
+.vgrid span{display:block;font:600 9.5px/1 ui-monospace,monospace;letter-spacing:.15em;
+color:rgba(255,255,255,.72);margin-bottom:5px}
+.vgrid b{font-size:21px;font-weight:600;color:#fff;font-variant-numeric:tabular-nums;
+letter-spacing:-.02em}
+.vgrid>button[aria-current=true] b{color:#fff}
+.vgrid .val{display:block;font-style:normal;white-space:nowrap}
+.vgrid i{font-style:normal;font-size:11px;color:rgba(255,255,255,.62);margin-left:2px}
+
+.ans.wait #area{opacity:.28}
+.pad{display:grid;flex:1 1 auto;grid-template-columns:repeat(4,1fr);grid-template-rows:repeat(4,1fr);
+gap:12px;width:100%;max-width:560px;margin:0 auto;aspect-ratio:1;flex:0 1 auto;min-height:0}
+/* flat fills, exactly like iOS — no gradient, no inner shadow, nothing domed */
+.pad button{border:0;border-radius:50%;cursor:pointer;color:#fff;background:#333;
+font:400 clamp(20px,6vw,30px)/1 system-ui,-apple-system,sans-serif;
+font-variant-numeric:tabular-nums;width:100%;height:100%;padding:0;
+transition:transform .3s cubic-bezier(.2,.7,.3,1)}
+.pad button{position:relative;isolation:isolate}
+.pad button::after{content:"";position:absolute;inset:0;border-radius:inherit;
+background:#fff;opacity:0;pointer-events:none;z-index:-1;
+transition:opacity .34s cubic-bezier(.3,.6,.4,1)}
+.pad button>*,.pad button{transition:transform .26s cubic-bezier(.2,.7,.3,1)}
+.pad button.press{transform:translate3d(0,2.5px,0) scale(.978);transition:transform .07s ease-out}
+.pad button.press::after{opacity:.3;transition:none}
+.pad .dotkey.press::before{transform:translate3d(0,1px,0)}
+.pad .dotkey::before{transition:transform .26s cubic-bezier(.2,.7,.3,1)}
+.pad button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.pad .fn{background:#636366}
+.pad .r{background:#FF9F0A;color:#fff}
+.pad .r svg{stroke:#fff}
+.pad .wide{grid-column:span 2;border-radius:999px}
+/* a period glyph sits on its baseline and so always looks low in a circle:
+   draw the dot itself, dead centre */
+.pad .dotkey{display:grid;place-items:center;animation:none}
+.pad .dotkey::before{content:"";display:block;border-radius:50%;background:currentColor;
+width:clamp(8px,2.3vw,11px);aspect-ratio:1}
+.pad .tall{grid-row:span 2;border-radius:999px;font-size:clamp(26px,8vw,38px)}
+.pad svg{width:clamp(22px,6.4vw,30px);height:clamp(22px,6.4vw,30px);
+fill:none;stroke:#fff;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* Width comes from the column, height from whatever vertical space is left.
+   Nothing here is tied to one phone: it measures the screen it is running on. */
+
+/* ── the working panel ─────────────────────────────────── */
+.barL{display:flex;align-items:center;gap:9px}
+.app.basic #why{display:none}
+#wsheet{background:rgba(2,5,14,.82)}
+.sheetin.glass{
+background:linear-gradient(180deg,rgba(46,55,74,.955) 0%,rgba(27,33,47,.972) 58%,rgba(18,23,34,.982) 100%);
+border-top:1px solid rgba(255,255,255,.18);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.14)}
+@media (min-width:900px) and (hover:hover){
+ .sheetin.glass{backdrop-filter:blur(22px) saturate(160%);
+  -webkit-backdrop-filter:blur(22px) saturate(160%);
+  background:linear-gradient(180deg,rgba(58,68,92,.72),rgba(22,28,42,.84))}
+}
+.wtitle{font:600 10px/1 ui-monospace,monospace;letter-spacing:.19em;text-transform:uppercase;
+color:#fff;margin:2px 0 13px}
+.wbox{width:100%;height:auto;display:block;margin:0 auto 16px;
+animation:wfade .45s cubic-bezier(.2,.85,.3,1) .06s both}
+@keyframes wfade{from{opacity:0;transform:translate3d(0,8px,0)}to{opacity:1;transform:none}}
+.wrow{display:flex;align-items:center;gap:10px;margin:9px 0}
+.wkey{flex:none;width:76px;font:600 10px/1.2 ui-monospace,monospace;letter-spacing:.08em;
+color:rgba(255,255,255,.72)}
+.wbar{flex:1;height:26px;border-radius:7px;background:rgba(255,255,255,.07);overflow:hidden}
+.wbar i{display:block;height:100%;border-radius:7px;background:rgba(255,255,255,.18);
+transition:width .5s cubic-bezier(.3,.9,.3,1)}
+.wrow.on .wbar i{background:linear-gradient(90deg,#FF9F0A,#FFC457)}
+.wrow.on .wkey{color:#fff}
+.wval{flex:none;width:96px;text-align:right;font:600 13.5px/1 system-ui;
+color:rgba(255,255,255,.55);font-variant-numeric:tabular-nums}
+.wrow.on .wval{color:#fff}
+.wsum{display:flex;justify-content:space-between;align-items:baseline;
+margin:16px 0 0;padding-top:13px;border-top:1px solid rgba(255,255,255,.16)}
+.wsum span{font:600 10px/1 ui-monospace,monospace;letter-spacing:.19em;color:rgba(255,255,255,.72)}
+.wsum b{font:300 26px/1 system-ui;color:#fff;font-variant-numeric:tabular-nums}
+.wstep{display:flex;align-items:baseline;justify-content:space-between;gap:12px;
+margin:0;padding:8.5px 0;border-bottom:1px solid rgba(255,255,255,.07)}
+.wstep:last-of-type{border-bottom:0}
+.wstep span{font:600 10px/1.3 ui-monospace,monospace;letter-spacing:.11em;
+color:rgba(255,255,255,.62)}
+.wstep b{font:500 14px/1 system-ui;color:rgba(255,255,255,.92);
+font-variant-numeric:tabular-nums;text-align:right}
+.wstep.key b{color:#FF9F0A;font-weight:600}
+.wnote{margin:15px 0 0;font-size:12.5px;line-height:1.65;color:rgba(255,255,255,.62)}
+.wnote b{color:#fff;font-weight:600}
+
+/* ── Days & Hours ──────────────────────────────────────── */
+.app.basic .dans,.app.basic .dves,
+.app:not(.days) .dans,.app:not(.days) .dves{display:none}
+.app.days .ans:not(.dans),.app.days .ves:not(.dves){display:none}
+#dgrid{grid-template-columns:repeat(12,1fr);gap:8px}
+#dgrid [data-g="L"],#dgrid [data-g="B"],#dgrid [data-g="T"]{grid-column:span 4}
+#dgrid [data-g="V"],#dgrid [data-g="K"],#dgrid [data-g="W"],
+#dgrid [data-g="N"]{grid-column:span 3}
+#dgrid [data-g="V"] b,#dgrid [data-g="K"] b,#dgrid [data-g="W"] b,
+#dgrid [data-g="N"] b{font-size:15px}
+#dgrid b{font-size:17px}
+#dgrid span{letter-spacing:.1em;font-size:9px}
+#dgrid i{font-size:10px;margin-left:1px}
+#dmodes button{font-size:11px}
+#dtime u{margin-left:5px}
+#dtime em{font-style:normal;display:inline-block;width:.22em}
+
+/* ── switching sections ────────────────────────────────── */
+.app.leaving > :not(.bar):not(.sheet):not(.menu):not(.mscrim){
+opacity:0;transform:translate3d(0,-9px,0);
+transition:opacity .15s ease-in,transform .15s ease-in}
+@keyframes viewin{
+from{opacity:0;transform:translate3d(0,13px,0) scale(.986)}
+to{opacity:1;transform:none}}
+.app.entering > :not(.bar):not(.sheet):not(.menu):not(.mscrim){
+animation:viewin .34s cubic-bezier(.2,.86,.28,1) both}
+.app.entering > .ves{animation-delay:.04s}
+.app.entering > .pad{animation-delay:.07s}
+
+/* ── the Basic calculator ──────────────────────────────── */
+.app.basic .ans,.app.basic .ves,.app.basic #pad{display:none}
+.app:not(.basic) .bdisp,.app:not(.basic) .bpad{display:none}
+.bdisp{flex:1 1 auto;min-height:92px;display:flex;flex-direction:column;
+align-items:flex-end;justify-content:flex-end;touch-action:pan-y;cursor:ew-resize;
+padding:8px 10px 14px;overflow:hidden}
+/* the sum so far. It overflows to the LEFT, so the newest part stays in view */
+.btrail{width:100%;display:flex;justify-content:flex-end;overflow:hidden;
+min-height:28px;margin-bottom:1px}
+.btrail span{white-space:nowrap;font:400 clamp(17px,5.2vw,25px)/1.1 system-ui,-apple-system,sans-serif;
+color:rgba(255,255,255,.52);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.bnum{font-weight:250;letter-spacing:-.03em;line-height:1.04;color:#fff;
+font-variant-numeric:tabular-nums;text-align:right;
+font-size:clamp(44px,17vw,88px);white-space:nowrap}
+.bnum.long{font-size:clamp(30px,11.5vw,60px)}
+.bnum.vlong{font-size:clamp(23px,8.4vw,44px)}
+.bpad{grid-template-rows:repeat(5,1fr);aspect-ratio:.795}
+.pad .fn2{background:#A5A5A5;color:#000}
+.pad .fn2 svg{stroke:currentColor}
+.pad .fn2.press::after{opacity:.5}
+/* Basic only — deep sea blue. The hull keypad keeps its orange. */
+.bpad .op{background:#0B5FA5;color:#fff;font-weight:400}
+.bpad .op[data-op="="],.bpad .op[data-op="+"],.bpad .op[data-op="-"]{font-size:clamp(26px,8vw,38px)}
+
+/* the mode menu: a small pane of frosted glass hung off the calculator icon */
+.mscrim{position:fixed;inset:0;z-index:199;display:none}
+.mscrim.on{display:block}
+.menu{position:fixed;z-index:200;min-width:238px;padding:5px;border-radius:15px;
+background:rgba(44,44,48,.7);
+backdrop-filter:blur(26px) saturate(170%);-webkit-backdrop-filter:blur(26px) saturate(170%);
+border:1px solid rgba(255,255,255,.12);
+box-shadow:0 16px 44px rgba(0,0,0,.55),inset 0 1px 0 rgba(255,255,255,.08);
+opacity:0;transform:scale(.72);transform-origin:100% 0;pointer-events:none;
+transition:opacity .13s ease,transform .17s cubic-bezier(.4,0,.7,.4)}
+.menu.on{opacity:1;transform:scale(1);pointer-events:auto;
+transition:opacity .13s ease,transform .34s cubic-bezier(.18,1.42,.42,1)}
+.mitem{display:grid;grid-template-columns:22px 28px minmax(0,1fr);align-items:center;gap:11px;
+width:100%;min-height:52px;padding:0 13px;border:0;border-radius:11px;background:0;
+cursor:pointer;color:#fff;text-align:left;
+font:400 17px/1.2 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.mitem.press{background:rgba(255,255,255,.14)}
+.msep{height:1px;margin:5px 11px;background:rgba(255,255,255,.14)}
+.mlink{text-decoration:none;font-size:16px}
+.mlink .mi{color:#5FB4F2}
+.mitem svg{display:block;fill:none;stroke:currentColor;stroke-width:1.9;
+stroke-linecap:round;stroke-linejoin:round}
+.tick{opacity:0}
+.mitem[aria-checked=true] .tick{opacity:1}
+.tick svg{width:18px;height:18px;stroke-width:2.3}
+.mi svg{width:25px;height:25px;stroke-width:1.75}
+.mi circle{fill:currentColor;stroke:none}
+
+/* ── sheets ────────────────────────────────────────────── */
+.sheet{position:fixed;inset:0;z-index:60;display:flex;align-items:flex-end;
+justify-content:center;
+background:rgba(3,7,20,.62);opacity:0;pointer-events:none;transition:opacity .28s}
+.sheet.on{opacity:1;pointer-events:auto}
+  .sheetin{width:100%;max-width:560px;max-height:86%;overflow-y:auto;background:#121212;
+border-radius:22px 22px 0 0;border-top:1px solid var(--edge);
+padding:16px 18px calc(var(--safe-b) + 22px);
+transform:translateY(100%);transition:transform .34s cubic-bezier(.26,.86,.22,1)}
+.sheet.on .sheetin{transform:none}
+.grab{width:38px;height:4px;border-radius:2px;background:rgba(255,255,255,.25);margin:0 auto 15px}
+.sheet h3{margin:19px 0 8px;font:600 10px/1 ui-monospace,monospace;letter-spacing:.19em;
+text-transform:uppercase;color:#fff}
+.sheet h3:first-of-type{margin-top:0}
+.row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-top:1px solid rgba(255,255,255,.1)}
+.row:first-of-type{border-top:0}
+.row span{flex:1;font-size:15px}
+.row i{font-style:normal;font-size:13px;color:rgba(255,255,255,.62);font-variant-numeric:tabular-nums}
+.row b{font-size:15px;font-weight:620;color:#fff;font-variant-numeric:tabular-nums;
+min-width:62px;text-align:right}
+.row input{width:84px;text-align:right;font:620 16px system-ui;border:0;background:0;
+color:#fff;padding:9px 0;min-height:44px}
+.row input:focus{outline:0}
+.row input:focus-visible{outline:2px solid var(--accent);outline-offset:3px;border-radius:5px}
+.row u{text-decoration:none;font-size:13px;color:rgba(255,255,255,.62);width:18px}
+.note{margin:12px 0 0;font-size:12.5px;line-height:1.6;color:rgba(255,255,255,.62)}
+.btn{width:100%;min-height:48px;margin-top:18px;border:0;border-radius:13px;cursor:pointer;
+color:#1A1403;font:650 15.5px system-ui;background:linear-gradient(180deg,#FFE969,#FFD21F)}
+.btn{transition:transform .3s cubic-bezier(.2,.7,.3,1),filter .2s}
+.btn.press{transform:scale(.975);filter:brightness(1.12);transition:transform .07s ease-out}
+.btn.ghost{background:rgba(255,255,255,.08);color:#DCE9FA;margin-top:10px}
+.msg{text-align:center;font-size:12.5px;color:#fff;min-height:17px;margin-top:8px}
+.hist{display:grid;gap:8px}
+.hitem{display:flex;align-items:center;gap:12px;padding:12px 13px;border-radius:14px;
+background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);text-align:left;
+cursor:pointer;color:inherit;font:inherit;width:100%}
+.hitem{transition:transform .3s cubic-bezier(.2,.7,.3,1),background .25s}
+.hitem.press{transform:scale(.975);background:rgba(255,255,255,.13);
+transition:transform .07s ease-out,background .07s}
+.hitem span{flex:1;min-width:0}
+.hitem strong{display:block;font-size:15px;font-weight:600;color:#fff}
+.hitem em{font-style:normal;display:block;font-size:12px;color:rgba(255,255,255,.62);margin-top:2px}
+.hitem b{font-size:14px;color:#fff;font-variant-numeric:tabular-nums}
+.empty{display:flex;flex-direction:column;align-items:center;gap:13px;
+padding:34px 18px;border-radius:18px;
+/* glass built from translucent layers, not a blur filter: a blur on a panel this
+   size is the thing that made the app crawl on a phone before */
+background:linear-gradient(180deg,rgba(255,255,255,.085) 0%,rgba(255,255,255,.045) 46%,
+ rgba(255,255,255,.028) 100%);
+border:1px solid rgba(255,255,255,.13);
+box-shadow:inset 0 1px 0 rgba(255,255,255,.16)}
+.empty svg{width:36px;height:36px;fill:none;stroke:rgba(255,255,255,.75);
+stroke-width:1.5;stroke-linecap:round;stroke-linejoin:round}
+.empty b{font:600 16px/1 system-ui,-apple-system,sans-serif;letter-spacing:.01em;
+color:#fff}
+/* a real backdrop blur only where there is a GPU idle enough to afford it */
+@media (min-width:900px) and (hover:hover){
+ .empty{backdrop-filter:blur(16px) saturate(140%);
+   -webkit-backdrop-filter:blur(16px) saturate(140%);
+   background:linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.035))}
+}
+
+/* a phone on its side is only ~340px tall: stand the keypad beside the answer
+   instead of shrinking the circles until they stop being tappable */
+@media (max-height:620px) and (min-width:480px){
+ .app{display:grid;max-width:min(940px,100%);
+   grid-template-columns:minmax(250px,1fr) min(42vw,calc(100svh - 28px),440px);
+   grid-template-rows:auto minmax(0,1fr) auto;gap:10px;
+   grid-template-areas:"bar pad" "ans pad" "ves pad"}
+ .bar{grid-area:bar;flex-direction:row-reverse;justify-content:flex-end;gap:10px}
+ .ans{grid-area:ans;min-height:0;justify-content:center}
+ .ves{grid-area:ves}
+ .pad{grid-area:pad;align-self:center;gap:7px;width:100%;max-width:none;flex:none}
+ .app:not(.days) .vgrid{min-height:0}
+ .area{font-size:clamp(28px,6.6vw,42px);margin:6px 0 0}
+ .bdisp{grid-area:ans;min-height:0;align-items:center;padding:4px 10px}
+ .bnum{font-size:clamp(34px,8vw,56px)}
+ .btrail{min-height:22px}
+ .btrail span{font-size:clamp(14px,3.4vw,19px)}
+ .bpad{aspect-ratio:auto;height:100%;min-height:0}
+}
+@media (min-width:900px) and (min-height:621px){
+ .app{max-width:470px;margin:0 auto;padding-inline:0}
+ .area{font-size:68px}
+}
+@media (max-height:640px) and (max-width:479px){
+ :root{--vrow:38px}
+ .area{font-size:clamp(28px,6.8vh,38px);margin:5px 0 0}
+ .pad{gap:8px}
+ .app{gap:6px;padding-bottom:calc(var(--safe-b) + 8px)}
+ .ans{min-height:0;padding:7px 12px 8px}
+ .modes button{min-height:34px;font-size:10px}
+ .ves{padding:7px 12px 8px}
+ .vgrid{margin-top:7px;gap:6px}
+ #dgrid{gap:6px}
+ .icn{width:40px;height:40px}
+ .vgrid b{font-size:18px}
+ .app:not(.days) .vgrid{min-height:calc(2*var(--vrow) + 6px)}
+}
+</style>
+
+<div class="bar">
+<div class="barL">
+<button class="icn" id="hist" type="button" aria-label="History">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v5h5"/><path d="M12 7.5V12l3 2"/></svg>
+</button>
+<button class="icn" id="why" type="button" aria-label="How this is worked out">
+<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.4a2.6 2.6 0 0 1 5 .9c0 1.7-2.5 2.2-2.5 3.9"/><path d="M12 17.2v.5"/></svg>
+</button>
+</div>
+<button class="icn" id="info" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Calculator mode">
+<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="2.8" width="14" height="18.4" rx="2.6"/><rect x="8.1" y="6" width="7.8" height="3.4" rx="1"/><path d="M9 13.4h.01M12 13.4h.01M15 13.4h.01M9 17.4h.01M12 17.4h.01M15 17.4h.01"/></svg>
+</button>
+</div>
+
+<section class="ans" id="ans">
+<div class="modes" id="modes" role="group" aria-label="Which area to clean">
+<span class="ind" aria-hidden="true"></span>
+<button type="button" data-m="full" aria-pressed="true">Full hull</button>
+<button type="button" data-m="sides">Both sides</button>
+<button type="button" data-m="one">One side</button>
+<button type="button" data-m="bottom">Bottom</button>
+</div>
+<div class="area" id="area">0<u>m²</u></div>
+</section>
+
+<section class="ves">
+<div class="cap">Vessel</div>
+<div class="vgrid" id="vgrid">
+<span class="ind" aria-hidden="true"></span>
+<button type="button" data-f="L" aria-current="true"><span>LOA</span><em class="val"><b id="vL">0</b><i>m</i></em></button>
+<button type="button" data-f="B"><span>BEAM</span><em class="val"><b id="vB">0</b><i>m</i></em></button>
+<button type="button" data-f="T"><span>DRAFT</span><em class="val"><b id="vT">0</b><i>m</i></em></button>
+</div>
+</section>
+
+<section class="ans dans" id="dans">
+<div class="modes" id="dmodes" role="group" aria-label="Which area to clean">
+<span class="ind" aria-hidden="true"></span>
+<button type="button" data-m="full" aria-pressed="true">Full hull</button>
+<button type="button" data-m="sides">Both sides</button>
+<button type="button" data-m="one">One side</button>
+<button type="button" data-m="bottom">Bottom</button>
+</div>
+<div class="area" id="dtime">0<u>h</u></div>
+<div class="area" id="dpct">0<u>%/h</u></div>
+<div class="pbar" id="pbar" aria-hidden="true"><i></i><span></span></div>
+</section>
+
+<section class="ves dves">
+<div class="cap">Vessel</div>
+<div class="vgrid" id="dgrid">
+<span class="ind" aria-hidden="true"></span>
+<button type="button" data-g="L" aria-current="true"><span>LOA</span><em class="val"><b id="gL">0</b><i>m</i></em></button>
+<button type="button" data-g="B"><span>BEAM</span><em class="val"><b id="gB">0</b><i>m</i></em></button>
+<button type="button" data-g="T"><span>DRAFT</span><em class="val"><b id="gT">0</b><i>m</i></em></button>
+<button type="button" data-g="V"><span>SPEED</span><em class="val"><b id="gV">0.25</b><i>m/s</i></em></button>
+<button type="button" data-g="K"><span>SPEED</span><em class="val"><b id="gK">0.49</b><i>kn</i></em></button>
+<button type="button" data-g="W"><span>WIDTH</span><em class="val"><b id="gW">0.5</b><i>m</i></em></button>
+<button type="button" data-g="N"><span>ROBOTS</span><em class="val"><b id="gN">2</b><i></i></em></button>
+</div>
+</section>
+
+<div class="pad" id="pad">
+<button data-k="7">7</button><button data-k="8">8</button><button data-k="9">9</button>
+<button class="fn r" id="del" type="button" aria-label="Delete last digit">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6H9l-5 6 5 6h11a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z"/><path d="M17 10l-4 4M13 10l4 4"/></svg>
+</button>
+
+<button data-k="4">4</button><button data-k="5">5</button><button data-k="6">6</button>
+<button class="fn r" id="ac" type="button">AC</button>
+
+<button data-k="1">1</button><button data-k="2">2</button><button data-k="3">3</button>
+<button class="r tall" id="eq" type="button" aria-label="Calculate">=</button>
+
+<button class="wide" data-k="0">0</button><button class="dotkey" data-k="." aria-label="Decimal point"></button>
+</div>
+
+<section class="bdisp" id="bdisp">
+<div class="btrail" aria-hidden="true"><span id="btrailtxt"></span></div>
+<div class="bnum" id="bnum">0</div>
+</section>
+
+<div class="pad bpad" id="bpad">
+<button class="fn2" id="bac" type="button">AC</button>
+<button class="fn2" id="bdelkey" type="button" aria-label="Delete last digit">
+<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6H9l-5 6 5 6h11a1 1 0 0 0 1-1V7a1 1 0 0 0-1-1z"/><path d="M17 10l-4 4M13 10l4 4"/></svg>
+</button>
+<button class="fn2" data-b="pct" type="button" aria-label="Percent">%</button>
+<button class="op" data-op="/" type="button" aria-label="Divide">&divide;</button>
+
+<button data-d="7" type="button">7</button><button data-d="8" type="button">8</button>
+<button data-d="9" type="button">9</button>
+<button class="op" data-op="*" type="button" aria-label="Multiply">&times;</button>
+
+<button data-d="4" type="button">4</button><button data-d="5" type="button">5</button>
+<button data-d="6" type="button">6</button>
+<button class="op" data-op="-" type="button" aria-label="Minus">&minus;</button>
+
+<button data-d="1" type="button">1</button><button data-d="2" type="button">2</button>
+<button data-d="3" type="button">3</button>
+<button class="op" data-op="+" type="button" aria-label="Plus">+</button>
+
+<button class="wide" data-d="0" type="button">0</button>
+<button class="dotkey" data-d="." type="button" aria-label="Decimal point"></button>
+<button class="op" data-op="=" type="button" aria-label="Equals">=</button>
+</div>
+
+<div class="mscrim" id="mscrim" aria-hidden="true"></div>
+<div class="menu" id="menu" role="menu" aria-hidden="true" aria-label="Calculator mode">
+<button class="mitem" type="button" role="menuitemradio" aria-checked="false" data-mode="basic">
+<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.7 4.9L19.5 6.8"/></svg></span>
+<span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24">
+<path d="M3.2 6.6h5.4M5.9 3.9v5.4"/><path d="M15.4 6.6h5.4"/>
+<path d="M3.6 15.1l4.6 4.6M8.2 15.1l-4.6 4.6"/>
+<path d="M15.4 17.4h5.4"/><circle cx="18.1" cy="14.2" r=".95"/><circle cx="18.1" cy="20.6" r=".95"/>
+</svg></span>
+<span class="ml">Basic</span>
+</button>
+<button class="mitem" type="button" role="menuitemradio" aria-checked="true" data-mode="hull">
+<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.7 4.9L19.5 6.8"/></svg></span>
+<span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24">
+<path d="M3 12.3h18l-2.2 4.7a2.2 2.2 0 0 1-2 1.3H7.2a2.2 2.2 0 0 1-2-1.3L3 12.3z"/>
+<path d="M13.6 12.3V7.9h4.1v4.4"/>
+<path d="M8.6 12.3V6.6"/>
+<path d="M2.4 20.5c1.9 0 1.9 1.4 3.8 1.4s1.9-1.4 3.8-1.4 1.9 1.4 3.8 1.4 1.9-1.4 3.8-1.4"/>
+</svg></span>
+<span class="ml">Hull Area</span>
+</button>
+<button class="mitem" type="button" role="menuitemradio" aria-checked="false" data-mode="days">
+<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.7 4.9L19.5 6.8"/></svg></span>
+<span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24">
+<path d="M6.8 3h10.4M6.8 21h10.4"/>
+<path d="M16.6 3v2.9c0 2.1-2 3.2-3.4 4.3-.8.6-.8 1 0 1.6 1.4 1.1 3.4 2.2 3.4 4.3V21"/>
+<path d="M7.4 3v2.9c0 2.1 2 3.2 3.4 4.3.8.6.8 1 0 1.6-1.4 1.1-3.4 2.2-3.4 4.3V21"/>
+<path d="M9.6 18.4h4.8"/>
+</svg></span>
+<span class="ml">Days &amp; Hours</span>
+</button>
+<button class="mitem" type="button" role="menuitemradio" aria-checked="false" data-mode="pct">
+<span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4.5 12.6l4.7 4.9L19.5 6.8"/></svg></span>
+<span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24">
+<path d="M19.1 4.9L4.9 19.1"/>
+<circle cx="7.9" cy="7.9" r="3"/>
+<circle cx="16.1" cy="16.1" r="3"/>
+</svg></span>
+<span class="ml">Percentage</span>
+</button>
+<div class="msep" aria-hidden="true"></div>
+<a class="mitem mlink" href="https://www.linkedin.com/in/maruf-tcb?utm_source=share_via&amp;utm_content=profile&amp;utm_medium=member_ios" target="_blank" rel="noopener noreferrer">
+<span class="tick" aria-hidden="true"></span>
+<span class="mi" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none">
+<rect x="2.6" y="2.6" width="18.8" height="18.8" rx="4" stroke="currentColor" stroke-width="1.75"/>
+<circle cx="7.6" cy="8" r="1.35" fill="currentColor" stroke="none"/>
+<path d="M6.5 11.1h2.2v6.6H6.5z" fill="currentColor" stroke="none"/>
+<path d="M11 11.1h2.1v.9c.45-.65 1.25-1.1 2.3-1.1 1.75 0 2.9 1.1 2.9 3.3v3.5h-2.2v-3.1c0-.95-.4-1.55-1.25-1.55s-1.35.6-1.35 1.55v3.1H11z" fill="currentColor" stroke="none"/>
+</svg></span>
+<span class="ml">Developed by MARUF</span>
+</a>
+</div>
+
+<div class="sheet" id="wsheet" role="dialog" aria-label="How the hull area is worked out" aria-hidden="true">
+<div class="sheetin glass">
+<div class="grab"></div>
+<div id="wbody"></div>
+</div>
+</div>
+
+<div class="sheet" id="hsheet" role="dialog" aria-label="History" aria-hidden="true">
+<div class="sheetin">
+<div class="grab"></div>
+<div class="hist" id="hlist"></div>
+<button class="btn ghost" id="clear" type="button">Clear history</button>
+<div class="msg" id="hmsg" aria-live="polite"></div>
+</div>
+</div>
+
+</div>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const KN=0.514444, kn=v=>(v/KN).toFixed(2);
+const fx=(x,d)=>x.toLocaleString('en-SG',{minimumFractionDigits:d,maximumFractionDigits:d});
+const n0=x=>Math.round(x).toLocaleString('en-SG');
+const F={L:'0',B:'0',T:'0'};
+let cur='L', fresh=true, last=null, out=false, M='full';
+let V=.25, N=2;
+// what each choice actually measures on the box model
+const MODE={full:{t:'Full hull', f:(L,B,T)=>2*L*T+L*B},
+            sides:{t:'Both sides',f:(L,B,T)=>2*L*T},
+            one:{t:'One side',   f:(L,B,T)=>L*T},
+            bottom:{t:'Flat bottom',f:(L,B,T)=>L*B}};
+
+const SKEY='rovsc.state.v1';
+// localStorage writes block the main thread, so coalesce them instead of
+// writing on every keypress; anything pending is flushed before the app hides
+let ktimer=0, kdue=false;
+const flush=()=>{kdue=false;clearTimeout(ktimer);try{localStorage.setItem(SKEY,
+  JSON.stringify({L:F.L,B:F.B,T:F.T,v:V,n:N,m:M,done:out,mode:modeNow(),
+    dv:{...D,dm:DM}}))}catch(e){}};
+const keep=()=>{kdue=true;clearTimeout(ktimer);ktimer=setTimeout(flush,400)};
+addEventListener('pagehide',()=>{if(kdue)flush()});
+addEventListener('blur',()=>{if(kdue)flush()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&kdue)flush()});
+const modeNow=()=>{const c=document.querySelector('.app').classList;
+  return c.contains('basic')?'basic':c.contains('pct')?'pct'
+       :c.contains('days')?'days':'hull'};
+const dkeep=()=>keep();
+
+const num=k=>{const x=parseFloat(F[k]);return isFinite(x)&&x>0?x:0};
+
+function press(d){
+  if(fresh){F[cur]=(d==='.'?'0.':d);fresh=false}
+  else{
+    if(d==='.'&&F[cur].includes('.'))return;
+    if(F[cur].replace('.','').length>=5)return;
+    F[cur]=(F[cur]==='0'&&d!=='.')?d:F[cur]+d;
+  }
+  sync();
+}
+const del=()=>{F[cur]=F[cur].length>1?F[cur].slice(0,-1):'0';fresh=false;sync()};
+const SPD=[.2,.25,.35];
+function slide(wrap,el,animate){
+  const ind=wrap.querySelector('.ind'); if(!ind||!el)return;
+  const w=wrap.getBoundingClientRect(), b=el.getBoundingClientRect();
+  if(!b.width)return;                       // not laid out yet
+  const sw=Math.round(b.width*100)/100+'px', sh=Math.round(b.height*100)/100+'px';
+  if(ind.style.width!==sw||ind.style.height!==sh){
+    ind.classList.remove('glide');          // a size change must never animate
+    ind.style.width=sw; ind.style.height=sh;
+    void ind.offsetWidth;
+  }
+  ind.classList.toggle('glide',animate!==false);
+  ind.style.transform='translate3d('+(b.left-w.left-wrap.clientLeft).toFixed(2)+'px,'
+    +(b.top-w.top-wrap.clientTop).toFixed(2)+'px,0)';
+  if(animate!==false){
+    clearTimeout(ind._t);
+    ind._t=setTimeout(()=>ind.classList.remove('glide'),470);
+  }
+}
+const place=a=>{
+  for(const [id,sel] of [['vgrid','[aria-current=true]'],['modes','[aria-pressed=true]'],
+                         ['dgrid','[aria-current=true]'],['dmodes','[aria-pressed=true]']]){
+    const w=$(id);
+    if(w.offsetParent)slide(w,w.querySelector(sel),a);   // hidden grids measure nothing
+  }
+};
+function field(k){
+  cur=k; fresh=true;
+  for(const b of $('vgrid').children)
+    if(b.dataset)b.setAttribute('aria-current',String(b.dataset.f===k));
+  slide($('vgrid'),$('vgrid').querySelector('[data-f="'+k+'"]'),true);
+}
+
+// Digits only redraw the vessel boxes. Nothing is worked out until = is pressed.
+function sync(){
+  for(const k of ['L','B','T'])$('v'+k).textContent=F[k];
+  if(out){out=false;$('ans').classList.add('wait')}
+  keep();
+}
+function go(silent){
+  out=true; $('ans').classList.remove('wait');
+  const L=num('L'),B=num('B'),T=num('T');
+  const area=MODE[M].f(L,B,T);
+
+  for(const k of ['L','B','T'])$('v'+k).textContent=F[k];
+  $('area').innerHTML=n0(area)+'<u>m²</u>';
+
+  last={L:F.L,B:F.B,T:F.T,area:Math.round(area),v:V,n:N,m:M};
+  if(!silent)remember();
+  keep();
+}
+
+// The iPhone keypad tick: a very short burst of noise through a bandpass, which
+// reads as a physical click rather than a beep. Built once, in the browser — no
+// audio file to download. The context is only created on the first real tap,
+// because iOS refuses to start one before a gesture.
+let AC=null, NOISE=null, sfx=true;   // sfx only latches off if the browser refuses audio
+function tick(low){
+  if(!sfx)return;
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    if(AC.state==='suspended')AC.resume();
+    if(!NOISE){
+      const n=Math.floor(AC.sampleRate*0.03);
+      NOISE=AC.createBuffer(1,n,AC.sampleRate);
+      const d=NOISE.getChannelData(0);
+      for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3.4);
+    }
+    const t=AC.currentTime, src=AC.createBufferSource(), bp=AC.createBiquadFilter(), g=AC.createGain();
+    src.buffer=NOISE;
+    bp.type='bandpass'; bp.frequency.value=low?1150:1850; bp.Q.value=1.1;
+    g.gain.setValueAtTime(low?0.17:0.13,t);
+    g.gain.exponentialRampToValueAtTime(0.0001,t+0.045);
+    src.connect(bp).connect(g).connect(AC.destination);
+    src.start(t); src.stop(t+0.05);
+  }catch(e){ sfx=false }
+}
+// on pointerdown, not click, so it lands with the finger
+$('pad').addEventListener('pointerdown',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  tick(b.id==='eq'||b.id==='ac'||b.id==='del');
+});
+
+$('pad').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  const days=document.querySelector('.app').classList.contains('days');
+  if(b.dataset.k!==undefined)return days?dpress(b.dataset.k):press(b.dataset.k);
+  if(b.id==='del')return days?ddel():del();
+  if(b.id==='eq')return days?dgo():go();
+  if(days&&b.id==='ac')return dclear();
+  if(b.id==='ac'){F.L='0';F.B='0';F.T='0';fresh=true;field('L');out=true;sync();
+    $('ans').classList.remove('wait');$('area').innerHTML='0<u>m²</u>';
+    last=null;keep()}
+});
+$('modes').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  M=b.dataset.m;
+  for(const o of e.currentTarget.children)
+    if(o.dataset&&o.dataset.m)o.setAttribute('aria-pressed',String(o===b));
+  slide($('modes'),b,true);
+  if(out)go(); else keep();
+});
+$('vgrid').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(b)field(b.dataset.f);
+});
+
+addEventListener('keydown',e=>{
+  if(document.querySelector('.sheet.on')||MENU.classList.contains('on'))return;
+  const basic=document.querySelector('.app').classList.contains('basic');
+  if(/^[0-9.]$/.test(e.key)){e.preventDefault(); basic?bdigit(e.key):press(e.key)}
+  else if(e.key==='Backspace'){e.preventDefault(); basic?bdel():del()}
+  else if(e.key==='Enter'||e.key==='='){e.preventDefault(); basic?bop('='):go()}
+  else if(basic&&'+-*/'.includes(e.key)){e.preventDefault();bop(e.key)}
+  else if(basic&&e.key==='%'){e.preventDefault();$('bpad').querySelector('[data-b="pct"]').click()}
+  else if(basic&&e.key==='Escape'){bclear()}
+});
+
+// Press feedback for every control. :active alone is unreliable on touch —
+// a quick tap can be over before the browser paints it — so the class is held
+// for at least 90ms. Snap on, slow fade off, exactly like the iPhone keypad.
+{
+  let held=null, at=0, timer=0;
+  const release=()=>{
+    if(!held)return;
+    const el=held; held=null;
+    clearTimeout(timer);
+    timer=setTimeout(()=>el.classList.remove('press'),
+      Math.max(0,90-(performance.now()-at)));
+  };
+  addEventListener('pointerdown',e=>{
+    const b=e.target.closest('button,.hitem,.li,.mlink'); if(!b||b.disabled)return;
+    if(held&&held!==b)held.classList.remove('press');
+    clearTimeout(timer); held=b; at=performance.now(); b.classList.add('press');
+  },{passive:true,capture:true});
+  for(const ev of ['pointerup','pointercancel','pointerleave','contextmenu'])
+    addEventListener(ev,release,{passive:true,capture:true});
+  addEventListener('blur',release);   // the window, not every element
+}
+
+// ── the working, drawn from whatever is on screen ──────────────
+function hullBox(L,B,T,inc){
+  const on=k=>inc.indexOf(k)>=0;
+  const sideOn=on('p')||on('s'), nSides=(on('p')?1:0)+(on('s')?1:0);
+  const fill=o=>o?'rgba(255,159,10,.26)':'rgba(255,255,255,.045)';
+  const line=o=>o?'#FF9F0A':'rgba(255,255,255,.24)';
+  const label=(x,y,t)=>'<text x="'+x+'" y="'+y+'" fill="rgba(255,255,255,.5)" font-size="8.5"'
+    +' letter-spacing="1.5" font-family="ui-monospace,monospace">'+t+'</text>';
+  const dim=(d,x,y,t,rot)=>'<path d="'+d+'" stroke="rgba(255,255,255,.34)" stroke-width="1"/>'
+    +'<text x="'+x+'" y="'+y+'" fill="rgba(255,255,255,.72)" font-size="9.5" font-family="system-ui"'
+    +(rot?' text-anchor="end" transform="rotate(-90 '+x+' '+y+')"':' text-anchor="middle"')
+    +'>'+t+'</text>';
+  // two views, the way a hull is actually drawn: profile below the waterline,
+  // and the plan seen from underneath
+  return '<svg class="wbox" viewBox="0 0 320 206" role="img"'
+    +' aria-label="Hull profile and plan, with the surfaces being cleaned picked out">'
+    +label(14,15,'PROFILE')
+    +'<path d="M12 31h296" stroke="rgba(92,210,255,.5)" stroke-width="1.2" stroke-dasharray="5 4"/>'
+    +'<text x="308" y="24" text-anchor="end" fill="rgba(92,210,255,.78)" font-size="8.5"'
+    +' letter-spacing="1.4" font-family="ui-monospace,monospace">WATERLINE</text>'
+    +'<path d="M48,31 H250 C272,43 267,74 236,88 C198,90.5 110,90.5 72,88'
+    +' C55,85.5 46.5,66 48,31 Z" fill="'+fill(sideOn)+'" stroke="'+line(sideOn)
+    +'" stroke-width="1.5" stroke-linejoin="round"/>'
+    +(nSides?'<text x="150" y="66" text-anchor="middle" fill="'+(sideOn?'#FFC457':'rgba(255,255,255,.4)')
+      +'" font-size="12" font-weight="600" font-family="system-ui">× '+nSides+'</text>':'')
+    +dim('M32,31 V89 M28,31h8 M28,89h8',26,60,'DRAFT '+fx(T,1),1)
+    +label(50,118,'PLAN · FROM BELOW')
+    +'<path d="M51,145 C51,132 62,125.5 88,124 C142,120.5 192,121.5 228,128'
+    +' C251,132 263,138.8 266,145 C263,151.2 251,158 228,162'
+    +' C192,168.5 142,169.5 88,166 C62,164.5 51,158 51,145 Z"'
+    +' fill="'+fill(on('b'))+'" stroke="'+line(on('b'))
+    +'" stroke-width="1.5" stroke-linejoin="round"/>'
+    +dim('M283,127 V163 M279,127h8 M279,163h8',277,145,'BEAM '+fx(B,1),1)
+    +dim('M50,186 H266 M50,182v8 M266,182v8',158,201,'LOA '+n0(L)+' m',0)
+    +'</svg>';
+}
+function sweepPlan(n){
+  const PLAN='M51,145 C51,132 62,125.5 88,124 C142,120.5 192,121.5 228,128'
+    +' C251,132 263,138.8 266,145 C263,151.2 251,158 228,162'
+    +' C192,168.5 142,169.5 88,166 C62,164.5 51,158 51,145 Z';
+  const up=' transform="translate(0,-98)"';
+  const top=23, span=50, bh=span/n;
+  let bands='';
+  for(let i=0;i<n;i++)
+    bands+='<rect x="44" y="'+(top+i*bh).toFixed(2)+'" width="232" height="'
+      +Math.max(bh-3.2,1.4).toFixed(2)+'" rx="1.5" fill="#FF9F0A" opacity="'
+      +(i%2?'.34':'.88')+'"/>';
+  return '<svg class="wbox" viewBox="0 0 320 96" role="img" aria-label="The hull seen'
+    +' from below, with one sweep band for each robot">'
+    +'<text x="14" y="13" fill="rgba(255,255,255,.5)" font-size="8.5" letter-spacing="1.5"'
+    +' font-family="ui-monospace,monospace">PLAN \u00b7 FROM BELOW</text>'
+    +'<defs><clipPath id="swp"><path'+up+' d="'+PLAN+'"/></clipPath></defs>'
+    +'<path'+up+' d="'+PLAN+'" fill="rgba(255,255,255,.05)"/>'
+    +'<g clip-path="url(#swp)">'+bands+'</g>'
+    +'<path'+up+' d="'+PLAN+'" fill="none" stroke="#FF9F0A" stroke-width="1.6"'
+    +' stroke-linejoin="round"/>'
+    +'<text x="306" y="13" text-anchor="end" fill="rgba(255,255,255,.72)" font-size="9.5"'
+    +' font-family="system-ui">'+n+(n>1?' robots':' robot')+'</text></svg>';
+}
+function drawWhyDays(){
+  const a=darea(), v=dnum('V'), w=dnum('W'), nr=drob();
+  const one=v*3600*w, all=one*nr;
+  const hrs=all>0?a/all:0;
+  const d=Math.floor(hrs/24), left=Math.round(hrs-d*24);
+  const step=(k,val,hot)=>'<p class="wstep'+(hot?' key':'')+'"><span>'+k+'</span><b>'+val+'</b></p>';
+  const pct=document.querySelector('.app').classList.contains('pct');
+  const pc=hrs>0?Math.min(100,100/hrs):0;
+  $('wbody').innerHTML='<div class="wtitle">'+esc(MODE[DM].t)+' \u00b7 how the '
+    +(pct?'share':'time')+' is worked out</div>'
+    +sweepPlan(nr)
+    +step('SPEED',fx(v,2)+' m/s \u00b7 '+kn(v)+' kn')
+    +step('BRUSH WIDTH',fx(w,2)+' m')
+    +step('ONE ROBOT CLEARS',n0(one)+' m\u00b2 / h',1)
+    +step('ROBOTS','\u00d7 '+nr)
+    +step('TOGETHER',n0(all)+' m\u00b2 / h',1)
+    +step('AREA TO CLEAN',n0(a)+' m\u00b2')
+    +step('',{full:'2 sides + flat bottom',sides:'2 sides',
+      one:'1 side',bottom:'flat bottom'}[DM])
+    +step(pct?'WHOLE JOB':'TIME',(hrs?fx(hrs,1):'0')+' h',!pct)
+    +(pct?step('ONE HOUR OF IT','100 \u00f7 '+(hrs?fx(hrs,1):'0')+' = '
+        +(pc<10?fx(pc,1):Math.round(pc))+' %',1):'')
+    +(pct?'<div class="wsum"><span>ONE HOUR</span><b>'
+        +(pc<10?fx(pc,1):Math.round(pc))+' %</b></div>'
+        +'<div class="pmarks">'+[10,25,50,100].map(q=>{const v=hrs*q/100;
+            return '<div><span>'+q+'%</span><b>'+(!v?'0h':v<10?(+v.toFixed(1))+'h'
+              :v<48?Math.round(v)+'h':Math.floor(v/24)+'d '+Math.round(v%24)+'h')+'</b></div>'}).join('')
+        +'</div>':'')
+    +(pct?'':'<div class="wsum"><span>TOTAL</span><b>'+(!hrs?'0 h':d>0?d+' d '+left+' h'
+      :(hrs<10?fx(hrs,1):Math.round(hrs))+' h')+'</b></div>')
+    +'<p class="wnote">Speed \u00d7 <b>3600</b> \u00d7 brush width is what one robot clears in an '
+    +'hour. Multiply by the robots, then divide the hull area by it. '
+    +(pct?'Dividing <b>100</b> by the hours the whole job takes gives the share one '
+         +'hour clears; a job that finishes inside the hour shows <b>100</b>. '
+        :'A day here is a full <b>24 hours</b>. ')
+    +'Each face is squared off at the bow and stern, so the area already runs a '
+    +'little generous.</p>';
+}
+function drawWhy(){
+  const L=num('L'),B=num('B'),T=num('T');
+  const side=L*T, bot=L*B;
+  const inc={full:['p','s','b'],sides:['p','s'],one:['p'],bottom:['b']}[M]||['p','s','b'];
+  const rows=[['p','PORT SIDE',side,'LOA × draft'],
+              ['s','STARBOARD',side,'LOA × draft'],
+              ['b','FLAT BOTTOM',bot,'LOA × beam']];
+  const max=Math.max(side,bot,1);
+  const total=rows.reduce((t,r)=>t+(inc.indexOf(r[0])>=0?r[2]:0),0);
+  $('wbody').innerHTML='<div class="wtitle">'+esc(MODE[M].t)+' · how it is worked out</div>'
+    +hullBox(L,B,T,inc)
+    +rows.map(([k,name,v,f])=>'<div class="wrow'+(inc.indexOf(k)>=0?' on':'')+'">'
+       +'<span class="wkey">'+name+'</span>'
+       +'<span class="wbar"><i style="width:'+(v/max*100).toFixed(1)+'%"></i></span>'
+       +'<span class="wval">'+n0(v)+' m²</span></div>').join('')
+    +'<div class="wsum"><span>TOTAL</span><b>'+n0(total)+' m²</b></div>'
+    +'<p class="wnote">Each face is a flat rectangle: the sides are '
+    +'<b>LOA × draft</b>, the bottom is <b>LOA × beam</b>. The bow and stern curve inward, '
+    +'so a real hull has a little less surface than this box — the margin helps cover the '
+    +'slower passes over curved plating. Bilge keels, sea chests, the bulbous bow and the '
+    +'rudder are <b>not</b> included.</p>';
+}
+
+// ── Days & Hours ───────────────────────────────────────────────
+// coverage per robot = speed (m/s) x 3600 x brush width (m)
+// hours = area / (coverage x robots), then the allowance, then 24h days
+const D={L:'0',B:'0',T:'0',V:'0.25',K:'0.49',W:'0.5',N:'2'};
+let dcur='L', dfresh=true, DM='full', dlast=null;
+// robots: at least one, at most nine
+const drob=()=>Math.min(9,Math.max(1,parseInt(D.N)||1));
+const DKEYS=['L','B','T','V','K','W','N'];
+const darea=()=>MODE[DM].f(dnum('L'),dnum('B'),dnum('T'));
+const dnum=k=>{const x=parseFloat(D[k]); return isFinite(x)&&x>0?x:0};
+
+function dfield(k){
+  dcur=k; dfresh=true;
+  for(const b of $('dgrid').children)
+    if(b.dataset&&b.dataset.g)b.setAttribute('aria-current',String(b.dataset.g===k));
+  slide($('dgrid'),$('dgrid').querySelector('[data-g="'+k+'"]'),true);
+}
+// type into either speed box and the other follows
+function dlink(){
+  if(dcur==='K'){const k=parseFloat(D.K); D.V=isFinite(k)?String(+(k*KN).toFixed(3)):'0'}
+  else if(dcur==='V'){const v=parseFloat(D.V); D.K=isFinite(v)?String(+(v/KN).toFixed(2)):'0'}
+}
+function dsync(){
+  dlink();
+  for(const k of DKEYS)$('g'+k).textContent=D[k];
+  dkeep();
+}
+function dpress(d){
+  if(dfresh){D[dcur]=(d==='.'?'0.':d);dfresh=false}
+  else{
+    if(d==='.'&&D[dcur].includes('.'))return;
+    if(D[dcur].replace('.','').length>=7)return;
+    D[dcur]=(D[dcur]==='0'&&d!=='.')?d:D[dcur]+d;
+  }
+  dsync();
+}
+const ddel=()=>{D[dcur]=D[dcur].length>1?D[dcur].slice(0,-1):'0';dfresh=false;dsync()};
+function dclear(){
+  D.L='0';D.B='0';D.T='0';D.V='0.25';D.K='0.49';D.W='0.5';D.N='2';
+  dfresh=true;dfield('L');
+  $('dtime').innerHTML='0<u>h</u>'; dlast=null; dsync();
+}
+function dgo(silent){
+  const a=darea(), v=dnum('V'), w=dnum('W');
+  const perHour=v*3600*w*drob();
+  const hrs=perHour>0?a/perHour:0;
+  const d=Math.floor(hrs/24), left=hrs-d*24;
+  $('dtime').innerHTML = !hrs ? '0<u>h</u>'
+    : d>0 ? d+'<u>d</u><em></em>'+Math.round(left)+'<u>h</u>'
+          : (hrs<10?hrs.toFixed(1):Math.round(hrs))+'<u>h</u>';
+  // a job shorter than an hour is finished inside that hour: 100%
+  const pc=hrs>0?Math.min(100,100/hrs):0;
+  $('dpct').innerHTML = !pc ? '0<u>%/h</u>'
+    : (pc<10?pc.toFixed(1):Math.round(pc))+'<u>%/h</u>';
+  dsync();
+  const bar=$('pbar');
+  bar.style.setProperty('--seg',(hrs>0?100/hrs:100)+'%');
+  bar.classList.toggle('plain',!(hrs>1.4&&hrs<=30));   // too many ticks to read
+  bar.firstElementChild.style.transform='scaleX('+(pc/100).toFixed(4)+')';
+  const isp=document.querySelector('.app').classList.contains('pct');
+  dlast={L:D.L,B:D.B,T:D.T,a:Math.round(a),n:drob(),v:D.V,w:D.W,m:DM,p:isp,
+    txt:$(isp?'dpct':'dtime').textContent};
+  if(!silent&&hrs)dremember();
+}
+$('dgrid').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(b&&b.dataset.g)dfield(b.dataset.g);
+});
+$('dmodes').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b||!b.dataset.m)return;
+  DM=b.dataset.m;
+  for(const o of e.currentTarget.children)
+    if(o.dataset&&o.dataset.n)o.setAttribute('aria-pressed',String(o===b));
+  slide($('dmodes'),b,true); dgo(true);
+});
+
+// ── Basic: a plain arithmetic calculator, iPhone semantics ──────
+const B={cur:'0',prev:null,op:null,fresh:true,lastOp:null,lastArg:null,err:false,
+  trail:'',done:false,lastExpr:'',hold:false};
+const bn=$('bnum');
+const SYM={'+':'+','-':'\u2212','*':'\u00d7','/':'\u00f7'};
+
+// 9 significant digits, then exponent form — the same ceiling iOS uses
+function bfmt(s){
+  if(s==='Error')return s;
+  const x=+s;
+  if(!isFinite(x))return 'Error';
+  if(Math.abs(x)>=1e9||(x!==0&&Math.abs(x)<1e-6)){
+    const [m,e]=x.toExponential(5).split('e');
+    return m.replace(/\.?0+$/,'')+'e'+(+e);
+  }
+  const neg=s.startsWith('-'), t=neg?s.slice(1):s;
+  const dot=t.indexOf('.');
+  const whole=dot<0?t:t.slice(0,dot), rest=dot<0?'':t.slice(dot);
+  return (neg?'-':'')+(+whole).toLocaleString('en-US')+rest;
+}
+function bshow(){
+  let txt;
+  if(B.err)txt='Error';
+  else if(B.done)txt=bfmt(B.cur);           // after =, the big line is the answer
+  else{
+    txt=B.trail+((B.fresh&&!B.hold)?'':bfmt(B.cur));  // while building, it is the sum itself
+    if(txt==='')txt=bfmt(B.cur);
+  }
+  bn.textContent=txt;
+  bn.classList.toggle('long',txt.length>9&&txt.length<=13);
+  bn.classList.toggle('vlong',txt.length>13);
+  $('btrailtxt').textContent=(B.done&&!B.err)?B.lastExpr:'';
+  $('bac').textContent=(B.err||B.trail||!B.fresh)?'C':'AC';
+}
+
+// float noise: 0.1+0.2 must read as 0.3, not 0.30000000000000004
+const btrim=x=>{
+  if(!isFinite(x))return 'Error';
+  let s=String(+x.toPrecision(12));
+  return s;
+};
+function bdigit(d){
+  if(B.err){bclear();}
+  if(B.done){B.trail='';B.lastExpr='';B.done=false}   // a digit after = starts over
+  B.hold=false;
+  if(d==='.'){
+    if(B.fresh){B.cur='0.';B.fresh=false;return bshow()}
+    if(B.cur.includes('.'))return;
+    B.cur+='.';
+  }else if(B.fresh){B.cur=d;B.fresh=false}
+  else{
+    if(B.cur.replace(/[-.]/g,'').length>=9)return;
+    B.cur=(B.cur==='0')?d:B.cur+d;
+  }
+  bshow();
+}
+const bcalc=(a,b,o)=>{a=+a;b=+b;
+  return o==='+'?a+b:o==='-'?a-b:o==='*'?a*b:o==='/'?(b===0?NaN:a/b):b};
+function bop(o){
+  if(B.err)return;
+  B.hold=false;
+  if(o==='='){
+    if(B.op&&B.prev!==null){
+      B.lastExpr=B.trail+bfmt(B.cur);
+      B.lastOp=B.op; B.lastArg=B.cur;
+      B.cur=btrim(bcalc(B.prev,B.cur,B.op));
+      B.op=null; B.prev=null; B.trail='';
+    }else if(B.lastOp){                       // = again repeats the last step
+      B.lastExpr=bfmt(B.cur)+SYM[B.lastOp]+bfmt(B.lastArg);
+      B.cur=btrim(bcalc(B.cur,B.lastArg,B.lastOp));
+    }else{ B.lastExpr=''; }
+    if(B.cur==='Error'){B.err=true;B.trail='';}
+    B.fresh=true; B.done=true; bshow();
+    if(B.lastExpr&&!B.err)bremember(B.lastExpr,bfmt(B.cur));
+    return;
+  }
+  if(B.done){B.trail='';B.lastExpr='';B.done=false}   // carry on from the answer
+  if(B.op&&B.fresh){                                   // second operator swaps the first
+    B.op=o; B.trail=B.trail.slice(0,-1)+SYM[o]; return bshow();
+  }
+  if(B.op){
+    B.prev=btrim(bcalc(B.prev,B.cur,B.op));
+    if(B.prev==='Error'){B.err=true;B.op=null;B.prev=null;B.trail='';return bshow()}
+  }else B.prev=B.cur;
+  B.trail=B.trail+bfmt(B.cur)+SYM[o];
+  B.op=o; B.fresh=true; B.lastOp=null; bshow();
+}
+
+// iOS has no backspace key on the Basic pad — you swipe across the number to
+// drop the last digit. Same gesture here, plus Backspace on a real keyboard.
+function bdel(){
+  if(B.err){bclear();return}
+  if(B.fresh)return;
+  let s=B.cur.slice(0,-1);
+  if(s===''||s==='-'){s='0';B.fresh=true}
+  B.cur=s; bshow(); tick(false);
+}
+{
+  const d=$('bdisp'); let x0=null,y0=null,used=false;
+  d.addEventListener('pointerdown',e=>{x0=e.clientX;y0=e.clientY;used=false},{passive:true});
+  d.addEventListener('pointermove',e=>{
+    if(x0===null||used)return;
+    const dx=e.clientX-x0, dy=e.clientY-y0;
+    if(Math.abs(dx)>32&&Math.abs(dx)>Math.abs(dy)*1.5){used=true;bdel()}
+  },{passive:true});
+  for(const ev of ['pointerup','pointercancel','pointerleave'])
+    d.addEventListener(ev,()=>{x0=null},{passive:true});
+}
+function bclear(){
+  if(B.cur!=='0'&&!B.fresh&&!B.err){B.cur='0';B.fresh=true}   // C clears the entry
+  else{B.cur='0';B.prev=null;B.op=null;B.lastOp=null;B.lastArg=null;B.fresh=true;
+       B.trail='';B.done=false;B.lastExpr='';B.hold=false}
+  B.err=false; bshow();
+}
+$('bpad').addEventListener('click',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  if(b.dataset.d!==undefined)return bdigit(b.dataset.d);
+  if(b.dataset.op)return bop(b.dataset.op);
+  if(b.id==='bac')return bclear();
+  if(b.id==='bdelkey')return bdel();
+  if(B.err)return;
+  if(b.dataset.b==='pct'){
+    // 200 + 10% is 20, as on iOS; a bare 10% is 0.1
+    B.cur=btrim((B.op==='+'||B.op==='-')&&B.prev!==null
+      ? (+B.prev)*(+B.cur)/100 : (+B.cur)/100);
+    B.fresh=true; B.hold=true; bshow();
+  }
+});
+$('bpad').addEventListener('pointerdown',e=>{
+  const b=e.target.closest('button'); if(!b)return;
+  tick(b.classList.contains('op')||b.classList.contains('fn2')||b.id==='bac');
+});
+
+// ── which screen is showing ─────────────────────────────────────
+let curMode=null, swapT=0;
+function applyMode(m){
+  const app=document.querySelector('.app');
+  app.classList.toggle('basic',m==='basic');
+  app.classList.toggle('days',m==='days'||m==='pct');
+  app.classList.toggle('pct',m==='pct');
+  for(const o of MENU.children)o.setAttribute('aria-checked',String(o.dataset.mode===m));
+  keep();
+  requestAnimationFrame(()=>place(false));
+}
+// out, swap, in — so a section hands over rather than cutting
+function setMode(m){
+  const app=document.querySelector('.app');
+  if(curMode===null||curMode===m){curMode=m;return applyMode(m)}
+  curMode=m; clearTimeout(swapT);
+  app.classList.remove('entering'); app.classList.add('leaving');
+  swapT=setTimeout(()=>{
+    applyMode(m);
+    app.classList.remove('leaving'); app.classList.add('entering');
+    swapT=setTimeout(()=>app.classList.remove('entering'),380);
+  },150);
+}
+
+// ── sheets ──────────────────────────────────────────────
+const open=(el,on)=>{el.classList.toggle('on',on);el.setAttribute('aria-hidden',String(!on))};
+const MENU=$('menu'), SCRIM=$('mscrim');
+function menuOpen(on){
+  if(on){
+    const r=$('info').getBoundingClientRect();
+    SCRIM.classList.add('on');
+    MENU.style.visibility='hidden'; MENU.classList.add('on');
+    const w=MENU.offsetWidth;
+    const hgt=MENU.offsetHeight;
+    MENU.style.left=Math.round(Math.max(8,Math.min(r.right-w,innerWidth-w-8)))+'px';
+    MENU.style.top=Math.round(Math.max(8,Math.min(r.top-2,innerHeight-hgt-8)))+'px';
+    MENU.style.visibility='';
+  }else{
+    MENU.classList.remove('on'); SCRIM.classList.remove('on');
+  }
+  MENU.setAttribute('aria-hidden',String(!on));
+  $('info').setAttribute('aria-expanded',String(on));
+}
+$('info').addEventListener('click',()=>menuOpen(!MENU.classList.contains('on')));
+SCRIM.addEventListener('click',()=>menuOpen(false));
+MENU.addEventListener('click',e=>{
+  const b=e.target.closest('.mitem'); if(!b)return;
+  if(!b.dataset.mode){menuOpen(false);return}   // the credit link just opens
+  setMode(b.dataset.mode); menuOpen(false);
+});
+addEventListener('resize',()=>{if(MENU.classList.contains('on'))menuOpen(false)},{passive:true});
+$('hist').addEventListener('click',()=>{if(hdirty)draw();open($('hsheet'),true)});
+$('why').addEventListener('click',()=>{
+  const days=document.querySelector('.app').classList.contains('days');
+  days?drawWhyDays():drawWhy();
+  $('wsheet').setAttribute('aria-label',days?'How the time is worked out'
+    :'How the hull area is worked out');
+  open($('wsheet'),true);
+});
+for(const id of ['hsheet','wsheet']){
+  const el=$(id);
+  el.addEventListener('click',e=>{if(e.target===el)open(el,false)});
+}
+addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  for(const id of ['hsheet','wsheet'])open($(id),false);
+  menuOpen(false);
+});
+
+// ── history (kept in this browser only) ─────────────────
+const KEY='rovsc.history.v1';
+const read=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}};
+const write=a=>{try{localStorage.setItem(KEY,JSON.stringify(a.slice(0,30)))}catch(e){}};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let hdirty=true;
+function draw(){hdirty=false;
+  const a=read();
+  $('hlist').innerHTML=a.length
+    ? a.map((r,i)=>'<button class="hitem" type="button" data-i="'+i+'"><span><strong>'
+        +(r.k==='t'||r.k==='p'
+          ? esc(r.txt)+'</strong><em>'
+            +(r.L?esc(r.L)+' × '+esc(r.B)+' × '+esc(r.T)+' m · ':'')
+            +(r.m&&r.m!=='full'?esc(MODE[r.m]?MODE[r.m].t:r.m)+' · ':'')
+            +esc(r.n)+(r.n>1?' robots · ':' robot · ')+esc(r.when)
+        : r.k==='b'
+          ? esc(r.e)+'</strong><em>'+esc(r.r)+' · '+esc(r.when)
+          : esc(r.L)+' × '+esc(r.B)+' × '+esc(r.T)+' m</strong><em>'
+            +esc(r.area.toLocaleString('en-SG'))+' m² · '
+            +(r.m&&r.m!=='full'?esc(MODE[r.m]?MODE[r.m].t:r.m)+' · ':'')
+            +esc(r.when))
+        +'</em></span></button>').join('')
+    : '<div class="empty"><svg viewBox="0 0 24 24" aria-hidden="true">'
+      +'<path d="M3 12a9 9 0 1 0 2.6-6.4"/><path d="M3 4v5h5"/><path d="M12 7.5V12l3 2"/>'
+      +'</svg><b>No History</b></div>';
+}
+$('hlist').addEventListener('click',e=>{
+  const b=e.target.closest('.hitem'); if(!b)return;
+  const r=read()[+b.dataset.i]; if(!r)return;
+  if(r.k==='t'||r.k==='p'){            // a job estimate: reopen the section it came from
+    if(r.L){D.L=r.L;D.B=r.B;D.T=r.T}
+    D.N=String(r.n||2); if(r.v)D.V=r.v; if(r.w)D.W=r.w;
+    if(r.m&&MODE[r.m])DM=r.m; dfresh=true;
+    for(const x of $('dmodes').children)
+      if(x.dataset&&x.dataset.m)x.setAttribute('aria-pressed',String(x.dataset.m===DM));
+    setMode(r.k==='p'?'pct':'days'); dsync(); dgo(true);
+    open($('hsheet'),false); return;
+  }
+  if(r.k==='b'){                       // a Basic sum: reopen Basic with its answer
+    setMode('basic');
+    B.cur=String(r.r).replace(/,/g,''); B.prev=null; B.op=null; B.fresh=true; B.err=false;
+    B.trail=''; B.done=false;
+    B.lastExpr=''; bshow(); open($('hsheet'),false); return;
+  }
+  setMode('hull');
+  F.L=r.L;F.B=r.B;F.T=r.T;V=r.v;N=r.n;M=r.m||'full';fresh=true;
+  for(const x of $('modes').children)
+    if(x.dataset&&x.dataset.m)x.setAttribute('aria-pressed',String(x.dataset.m===M));
+  go(); open($('hsheet'),false);
+});
+function dremember(){
+  if(!dlast)return;
+  const a=read(), p=a[0];
+  const k=dlast.p?'p':'t';
+  if(p&&p.k===k&&p.a===dlast.a&&p.n===dlast.n&&p.v===dlast.v&&p.w===dlast.w
+     &&p.m===dlast.m)return;
+  write([{k,...dlast,when:stamp()},...a]); hdirty=true;
+}
+function bremember(expr,res){
+  const a=read(), p=a[0];
+  if(p&&p.k==='b'&&p.e===expr&&p.r===res)return;
+  write([{k:'b',e:expr,r:res,when:stamp()},...a]); hdirty=true;
+}
+const stamp=()=>{const d=new Date();
+  return d.toLocaleDateString('en-SG',{day:'2-digit',month:'short'})+' '
+    +d.toLocaleTimeString('en-SG',{hour:'2-digit',minute:'2-digit',hour12:false})};
+
+// Every = is recorded, so history is exactly the estimates you asked for.
+function remember(){
+  if(!last||!last.area)return;
+  const a=read(), p=a[0];
+  if(p&&p.k!=='b'&&p.L===last.L&&p.B===last.B&&p.T===last.T&&(p.m||'full')===last.m)return;
+  write([{...last,when:stamp()},...a]); hdirty=true;
+}
+
+$('clear').addEventListener('click',()=>{
+  write([]); draw(); $('hmsg').textContent='History cleared';
+  setTimeout(()=>$('hmsg').textContent='',1800);
+});
+
+(function restore(){
+  let st=null; try{st=JSON.parse(localStorage.getItem(SKEY))}catch(e){}
+  if(st&&typeof st.L==='string'){
+    F.L=st.L;F.B=st.B;F.T=st.T;
+    if(st.v)V=st.v; if(st.n)N=st.n; if(st.m&&MODE[st.m])M=st.m;
+    for(const x of $('modes').children)
+      if(x.dataset&&x.dataset.m)x.setAttribute('aria-pressed',String(x.dataset.m===M));
+    for(const k of ['L','B','T'])$('v'+k).textContent=F[k];
+    if(st.done)go(true);           // silent: reopening the app is not a new estimate
+  }
+})();
+// the list is built the first time the sheet is opened
+bshow();
+{let st=null; try{st=JSON.parse(localStorage.getItem(SKEY))}catch(e){}
+ if(st&&st.dv){
+   for(const k of DKEYS)if(st.dv[k]!==undefined)D[k]=st.dv[k];
+   if(st.dv.dm&&MODE[st.dv.dm])DM=st.dv.dm;
+   for(const x of $('dmodes').children)
+     if(x.dataset&&x.dataset.m)x.setAttribute('aria-pressed',String(x.dataset.m===DM));
+   dsync(); dgo(true);
+ }
+ setMode(st&&['hull','days','pct'].includes(st.mode)?st.mode:'basic');}
+place(false);
+requestAnimationFrame(()=>place(false));
+{let t=0;
+ addEventListener('resize',()=>{clearTimeout(t);t=setTimeout(()=>place(false),140)},{passive:true});
+ addEventListener('orientationchange',()=>setTimeout(()=>place(false),320));}
+}
+</script>
+
+<script>
+{
+const s=document.getElementById('splash'),cv=document.getElementById('dust');
+let y0=null,done=false,raf=0,d=0,loop=0,parts=[],W=0,H=0,hz=0,gh=0,gv=null,ph=0,last=0,t0=0,drag=false,ang=0,cyx=0,cyy=0,rad=0,gw=null;
+const slow=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// A phone cannot composite six full-screen layers at 30fps. It gets the same picture,
+// painted once. Only the logo float and the swipe cue keep moving, and both are
+// pure compositor transforms that never touch the GPU's raster path.
+const still=slow;
+const cx=cv.getContext('2d');
+const R0=document.documentElement;
+
+function size(){
+  const r=Math.min(devicePixelRatio||1,1.25);        // 2.0 -> 1.5: 44% fewer pixels, no visible loss
+  W=cv.clientWidth;H=cv.clientHeight;
+  cv.width=Math.round(W*r);cv.height=Math.round(H*r);
+  cx.setTransform(r,0,0,r,0,0);
+  hz=H*0.56; gh=H-hz;
+  cyx=W/2; cyy=H*0.44; rad=Math.max(W,H)*0.62;
+  gw=cx.createRadialGradient(0,0,0,0,0,rad);
+  gw.addColorStop(0,'rgba(120,235,255,.16)');
+  gw.addColorStop(.55,'rgba(90,215,255,.07)');
+  gw.addColorStop(1,'rgba(79,227,255,0)');
+  gv=cx.createLinearGradient(0,hz,0,H);
+  gv.addColorStop(0,'rgba(79,227,255,0)');
+  gv.addColorStop(.35,'rgba(79,227,255,.10)');
+  gv.addColorStop(1,'rgba(110,235,255,.25)');
+  const n=Math.max(18,Math.min(38,Math.round(W*H/22000)));
+  parts=Array.from({length:n},()=>({
+    x:Math.random()*W,y:Math.random()*H,z:.25+Math.random()*.75,
+    p:Math.random()*6.283,sp:.1+Math.random()*.26}));
+}
+// four fixed bands instead of a new colour string built for every line, every frame
+const BAND=['rgba(79,227,255,.05)','rgba(79,227,255,.11)','rgba(79,227,255,.17)','rgba(79,227,255,.23)'];
+const SNOW=[['rgba(127,212,245,.14)',1.1],['rgba(160,228,250,.26)',1.8],['rgba(191,239,255,.38)',2.5]];
+// Motion is driven by elapsed TIME, not by frame count. A frame that arrives late
+// still advances the scene by the right amount, so a hiccup never reads as a stutter.
+// The frame budget adapts: 60fps while the device keeps up, easing back if it does not.
+let budget=31, poor=0;
+function frame(t){
+  if(done)return;
+  loop=requestAnimationFrame(frame);
+  if(t-last<budget)return;
+  const dt=Math.min(t-last||33,64), k=dt/33.3;
+  last=t;
+  const t1=performance.now();
+
+  cx.clearRect(0,0,W,H);
+  ph+=0.0062*k;
+
+  // seafloor receding to the horizon
+  const rows=[[],[],[],[]];
+  for(let i=0;i<20;i++){
+    const z=i+(ph%1), y=hz+gh/(1+z*0.46);
+    if(y>H+1||y<hz)continue;
+    rows[Math.min(3,(((y-hz)/(gh*.8))*4)|0)].push(y);
+  }
+  cx.lineWidth=1;
+  for(let b=0;b<4;b++){
+    if(!rows[b].length)continue;
+    cx.strokeStyle=BAND[b];cx.beginPath();
+    for(const y of rows[b]){cx.moveTo(0,y);cx.lineTo(W,y)}
+    cx.stroke();
+  }
+  cx.strokeStyle=gv;cx.beginPath();
+  for(let i=-7;i<=7;i++){cx.moveTo(W/2,hz);cx.lineTo(W/2+i*W*0.2,H)}
+  cx.stroke();
+  cx.fillStyle='rgba(120,220,255,.16)';cx.fillRect(0,hz-1,W,1.4);
+
+  // sonar sweep
+  ang+=0.0118*k;
+  cx.save(); cx.translate(cyx,cyy); cx.rotate(ang); cx.fillStyle=gw;
+  for(let i=0;i<5;i++){
+    cx.globalAlpha=.20+i*.19;
+    cx.beginPath(); cx.moveTo(0,0); cx.arc(0,0,rad,-0.20*(i+1),-0.20*i); cx.closePath(); cx.fill();
+  }
+  cx.restore(); cx.globalAlpha=1;
+  cx.strokeStyle='rgba(79,227,255,.13)'; cx.lineWidth=1;
+  cx.beginPath(); cx.arc(cyx,cyy,rad*.52,0,6.283); cx.moveTo(cyx+rad*.31,cyy);
+  cx.arc(cyx,cyy,rad*.31,0,6.283); cx.stroke();
+
+  // marine snow
+  for(let b=0;b<3;b++){
+    cx.fillStyle=SNOW[b][0];cx.beginPath();
+    for(const o of parts){
+      if(((o.z-.25)/.75*3|0)!==b&&!(b===2&&o.z>=.99))continue;
+      const x=o.x+Math.sin(o.p)*9*o.z, r=SNOW[b][1];
+      cx.moveTo(x+r,o.y);cx.arc(x,o.y,r,0,6.283);
+    }
+    cx.fill();
+  }
+  for(const o of parts){
+    o.y-=o.sp*o.z*k; o.p+=.012*k;
+    if(o.y<-6){o.y=H+6;o.x=Math.random()*W}
+  }
+
+  const cost=performance.now()-t1;
+  if(cost>6.5)poor++; else if(poor)poor--;
+  if(poor>8&&budget<48){budget=48;poor=0}       // ease down once, and stay there
+}
+function start(){if(!loop&&!done&&!slow)loop=requestAnimationFrame(frame)}
+function stop(){cancelAnimationFrame(loop);loop=0}
+
+size();
+// one still frame early so the scene is not empty, motion only once the zoom is done
+if(!R0.classList.contains('isapp')){
+ setTimeout(()=>{frame(0);stop()},780);
+ setTimeout(()=>{if(!slow)start()},1580);
+}
+let rz=0, rw=innerWidth, rh=innerHeight;
+addEventListener('resize',()=>{
+  // the address bar sliding away changes height only, and by a little: ignore it
+  if(innerWidth===rw&&Math.abs(innerHeight-rh)<150)return;
+  clearTimeout(rz);
+  rz=setTimeout(()=>{rw=innerWidth;rh=innerHeight;size();},180);
+},{passive:true});
+addEventListener('visibilitychange',()=>{document.hidden?stop():start()});
+
+const R=document.documentElement, APP=document.querySelector('.app');
+const INAPP=R.classList.contains('isapp');
+const P=k=>{R.style.setProperty('--p',k);
+  // squared, so the glass stays milky through most of the pull and clears only at the end
+  R.style.setProperty('--f',(1-k*k).toFixed(3));};
+const TY=px=>R.style.setProperty('--ty',px.toFixed(1)+'px');
+if(INAPP){
+  // straight into the calculator: no parking below the fold, no sea canvas
+  done=true; stop();
+  R.classList.add('entered','done','lit');
+  R.style.setProperty('--ty','0px'); P(1);
+  s.style.display='none';
+  setTimeout(()=>{const b=document.getElementById('boot');if(b)b.style.display='none'},1500);
+}else{
+TY(innerHeight);
+setTimeout(()=>R.classList.add('lit'),1500);
+setTimeout(()=>{const b=document.getElementById('boot');if(b)b.style.display='none'},1700);
+addEventListener('resize',()=>{if(!done)TY(innerHeight)},{passive:true});
+const dismiss=fromDrag=>{
+  if(done)return; done=true; stop();
+  if(!fromDrag)R.classList.add('auto');
+  R.classList.remove('dragging'); R.classList.add('entered');
+  R.classList.add('moving'); P(1); TY(0);
+  s.style.transform=''; s.style.willChange='transform';
+  s.classList.remove('drag'); s.classList.add('gone');
+  const end=()=>{s.style.display='none';
+    R.classList.remove('moving','auto'); R.classList.add('done');};
+  // wait for the MOVEMENT to finish, not whichever transition happens to end first.
+  // The opacity fade finishes earlier, and ending on it cut the slide short.
+  const onEnd=e=>{if(e.propertyName!=='transform')return;
+    s.removeEventListener('transitionend',onEnd); end();};
+  s.addEventListener('transitionend',onEnd);
+  setTimeout(end,1300);
+  document.querySelector('.nav')?.focus({preventScroll:true});
+};
+s.addEventListener('touchstart',e=>{
+  if(done)return;
+  y0=e.touches[0].clientY; t0=e.timeStamp; drag=true; stop();
+  R.classList.add('dragging'); s.classList.add('drag'); s.style.willChange='transform';},{passive:true});
+s.addEventListener('touchmove',e=>{
+  if(!drag||done)return;
+  d=y0-e.touches[0].clientY;
+  if(d>0)e.preventDefault();
+  if(!raf)raf=requestAnimationFrame(()=>{raf=0;
+    const px=Math.max(0,d);
+    s.style.transform='translate3d(0,'+(-px).toFixed(1)+'px,0)';
+    TY(Math.max(0,innerHeight-px));
+    P(Math.min(px/innerHeight,1));});},{passive:false});
+s.addEventListener('touchend',e=>{
+  if(!drag)return; drag=false;
+  R.classList.remove('dragging'); s.classList.remove('drag');
+  const v=d/Math.max(1,e.timeStamp-t0);
+  const go=d>innerHeight*0.13||v>0.4;
+  y0=null;
+  if(go)dismiss(true);
+  else{s.style.transform='';s.style.willChange='';TY(innerHeight);P(0);d=0;start()}});
+s.addEventListener('wheel',e=>{if(e.deltaY>18)dismiss()},{passive:true});
+if(innerWidth>=900&&(!navigator.maxTouchPoints||matchMedia('(pointer:fine)').matches)){
+  const u=document.querySelector('.up .lt'), m=document.querySelector('.up .lm');
+  if(u)u.style.display='none'; if(m)m.style.display='inline';
+}
+document.getElementById('up').addEventListener('click',()=>dismiss());
+addEventListener('keydown',e=>{if(done)return;
+  if(['ArrowUp','Enter',' ','PageUp','Escape'].includes(e.key)){e.preventDefault();dismiss()}});
+}
+}
+</script>
+<script type="module">const h=self.claude?.hot,$=i=>document.getElementById(i),v=e=>/checkbox|radio/.test(e.type)?e.checked:e.value,was={},t={},L=new Promise(r=>addEventListener('DOMContentLoaded',r)).then(()=>document.querySelectorAll('input,textarea,select').forEach(e=>{if(/^[cr]|-o/.test(e.type)||!/[^a-z](file|select-m.*|pass(wd|words?|code|phrase|port)?|pwd|[a-z]*(secret|token)|(api|private)[\W_]*keys?|cc(n.*)?|(credit|debit)?card(n.*)?|cv[vc]|security[\W_]*(code|num.*)|ssn|iban|pin(code)?|t?otp|(account|routing)[\W_]*n(um(ber)?|o)|one-time)[^a-z]/i.test(['',e.type,e.id,e.name,e.autocomplete,e.ariaLabel,e.placeholder,e.labels?.[0]?.textContent,''].join().replace(/[A-Z]+/g,c=>' '+c)))was[e.id]=v(e)}));let n=0;for(const x of['keydown','pointerdown'])addEventListener(x,e=>e.isTrusted&&(n=0),true);addEventListener('input',e=>{t[e.target.id]=1;h?.snapshot(()=>({_:Object.keys(t).filter(i=>i in was&&$(i)).map(i=>[i,was[i],v($(i))]),n:n+1}))},true);h?.ready(async d=>{await L;if((n=d.n|0)<9)d._?.forEach(([i,a,b])=>{const e=$(i),c=e&&v(e);if(e&&was[i]===a&&c!==b)if(b===!!b)e.click();else if(e.value=b,e.value!==b)e.value=c;else for(const x of['input','change'])e.dispatchEvent(new Event(x,{bubbles:true}))})})</script>
+</body>
+</html>
